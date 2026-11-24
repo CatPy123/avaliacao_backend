@@ -1,7 +1,66 @@
 import sqlite3
 
+
 def conectar_banco():
     conexao = sqlite3.connect("biblioteca.db")
-    conexao.row_factory = sqlite3.Row # criação da estrutura
-    conexao.execute("PRAGMA foreign_keys = ON") # proteção de chave estrangeira
+    conexao.row_factory = sqlite3.Row
+    conexao.execute("PRAGMA foreign_keys = ON")
     return conexao
+
+
+def criar_tabelas():
+    conexao = None
+    try:
+        conexao = conectar_banco()
+        cursor = conexao.cursor()
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS autores (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                nome TEXT NOT NULL,
+                nacionalidade TEXT NOT NULL
+            )
+        """)
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS livros (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                titulo TEXT NOT NULL,
+                ano INTEGER,
+                autorid INTEGER NOT NULL,
+                FOREIGN KEY (autorid) REFERENCES autores(id)
+            )
+        """)
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS usuarios (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                nome TEXT NOT NULL,
+                email TEXT NOT NULL UNIQUE,
+                senha TEXT NOT NULL,
+                perfil TEXT DEFAULT 'usuario'
+            )
+        """)
+
+        # Garante unicidade do e-mail mesmo em um biblioteca.db já existente
+        cursor.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_usuarios_email
+            ON usuarios (email)
+        """)
+
+        conexao.commit()
+        print("Banco de dados conectado e tabelas criadas/atualizadas com sucesso!")
+
+    except sqlite3.Error as erro:
+        if conexao:
+            conexao.rollback()
+        print(f"Erro ao criar tabelas: {erro}")
+        raise
+
+    finally:
+        if conexao:
+            conexao.close()
+
+
+if __name__ == "__main__":
+    criar_tabelas()
