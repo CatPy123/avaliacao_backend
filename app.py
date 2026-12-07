@@ -1,10 +1,10 @@
 import os
-from flask import Flask, jsonify
+from flask import Flask, jsonify, make_response
 from flask_jwt_extended import JWTManager
 from database import criar_tabelas
 from routes.autores import autores_bp
 from routes.livros import livros_bp
-from routes.auth import auth_bp
+from routes.auth import auth_bp, TOKENS_REVOGADOS
 
 app = Flask(__name__)
 
@@ -22,17 +22,53 @@ app.register_blueprint(livros_bp)
 app.register_blueprint(auth_bp)
 
 
-@app.route("/status", methods=["GET"])
-def verificacao():
-    resposta = make_response(
-        jsonify({
-            "aviso": "API estável",
-            "nivel": "OK",
-        }),
-        200,
-    )
-    resposta.headers["X-Status-API"] = "OK"
+@app.after_request
+def adicionar_cabecalhos_resposta(resposta):
+    resposta.headers["X-API-Versao"] = "1.0"
+    resposta.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resposta.headers.setdefault("X-Frame-Options", "DENY")
     return resposta
+
+
+@jwt.token_in_blocklist_loader
+def verificar_token_revogado(jwt_header, jwt_payload):
+    return jwt_payload.get("jti") in TOKENS_REVOGADOS
+
+
+@jwt.revoked_token_loader
+def token_revogado(jwt_header, jwt_payload):
+    return jsonify({
+        "erro": True,
+        "mensagem": "Token revogado. Faça login novamente.",
+        "status": 401,
+    }), 401
+
+
+@jwt.unauthorized_loader
+def token_ausente(motivo):
+    return jsonify({
+        "erro": True,
+        "mensagem": "Token de autenticação ausente.",
+        "status": 401,
+    }), 401
+
+
+@jwt.invalid_token_loader
+def token_invalido(motivo):
+    return jsonify({
+        "erro": True,
+        "mensagem": "Token de autenticação inválido.",
+        "status": 401,
+    }), 401
+
+
+@jwt.expired_token_loader
+def token_expirado(jwt_header, jwt_payload):
+    return jsonify({
+        "erro": True,
+        "mensagem": "Token expirado. Faça login novamente.",
+        "status": 401,
+    }), 401
 
 
 @app.errorhandler(400)
@@ -71,33 +107,6 @@ def erro_interno(erro):
     }), 500
 
 
-@jwt.unauthorized_loader
-def token_ausente(motivo):
-    return jsonify({
-        "erro": True,
-        "mensagem": "Token de autenticação ausente.",
-        "status": 401,
-    }), 401
-
-
-@jwt.invalid_token_loader
-def token_invalido(motivo):
-    return jsonify({
-        "erro": True,
-        "mensagem": "Token de autenticação inválido.",
-        "status": 401,
-    }), 401
-
-
-@jwt.expired_token_loader
-def token_expirado(jwt_header, jwt_payload):
-    return jsonify({
-        "erro": True,
-        "mensagem": "Token expirado. Faça login novamente.",
-        "status": 401,
-    }), 401
-
-
 @app.route("/", methods=["GET"])
 def inicio():
     return jsonify({
@@ -108,12 +117,18 @@ def inicio():
 
 @app.route("/status", methods=["GET"])
 def verificacao():
-    return jsonify({
-        "aviso": "API estável",
-        "nivel": "OK",
-    }), 200
+    resposta = make_response(
+        jsonify({
+            "aviso": "API estável",
+            "nivel": "OK",
+        }),
+        200,
+    )
+    resposta.headers["X-Status-API"] = "OK"
+    return resposta
 
 
 if __name__ == "__main__":
     criar_tabelas()
     app.run(debug=True)
+    
