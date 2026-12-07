@@ -1,8 +1,12 @@
+import os
 import sqlite3
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.path.join(BASE_DIR, "biblioteca.db")
 
 
 def conectar_banco():
-    conexao = sqlite3.connect("biblioteca.db")
+    conexao = sqlite3.connect(DB_PATH)
     conexao.row_factory = sqlite3.Row
     conexao.execute("PRAGMA foreign_keys = ON")
     return conexao
@@ -48,6 +52,17 @@ def criar_tabelas():
             ON usuarios (email)
         """)
 
+        # Índices auxiliares para acelerar filtros e JOINs em livros
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS idx_livros_autorid
+            ON livros (autorid)
+        """)
+
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS idx_livros_titulo
+            ON livros (titulo)
+        """)
+
         conexao.commit()
         print("Banco de dados conectado e tabelas criadas/atualizadas com sucesso!")
 
@@ -64,3 +79,4 @@ def criar_tabelas():
 
 if __name__ == "__main__":
     criar_tabelas()
+    
