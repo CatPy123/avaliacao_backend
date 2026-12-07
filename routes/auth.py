@@ -5,6 +5,7 @@ from flask_jwt_extended import (
     create_access_token,
     jwt_required,
     get_jwt_identity,
+    get_jwt,
 )
 from database import conectar_banco
 
@@ -12,6 +13,11 @@ auth_bp = Blueprint("auth", __name__)
 
 PERFIS_PERMITIDOS = {"usuario", "admin", "administrador"}
 PERFIS_ADMIN = {"admin", "administrador"}
+TOKENS_REVOGADOS = set()
+
+
+def _texto_limpo(valor):
+    return valor.strip() if isinstance(valor, str) else ""
 
 
 @auth_bp.route("/cadastro", methods=["POST"])
@@ -21,10 +27,11 @@ def cadastrar_usuario():
     if not dados or not isinstance(dados, dict):
         return jsonify({"erro": "Envie os dados em formato JSON válido."}), 400
 
-    nome = (dados.get("nome") or "").strip()
-    email = (dados.get("email") or "").strip().lower()
+    nome = _texto_limpo(dados.get("nome"))
+    email = _texto_limpo(dados.get("email")).lower()
     senha = dados.get("senha")
-    perfil = (dados.get("perfil") or "usuario").strip().lower()
+    perfil_bruto = dados.get("perfil")
+    perfil = _texto_limpo(perfil_bruto).lower() if perfil_bruto is not None else "usuario"
 
     if not nome or not email or not senha or not isinstance(senha, str):
         return jsonify({"erro": "Todos os campos (nome, email e senha) são obrigatórios."}), 400
@@ -85,7 +92,7 @@ def login():
     if not dados or not isinstance(dados, dict):
         return jsonify({"erro": "Envie os dados em formato JSON válido."}), 400
 
-    email = (dados.get("email") or "").strip().lower()
+    email = _texto_limpo(dados.get("email")).lower()
     senha = dados.get("senha")
 
     if not email or not senha or not isinstance(senha, str):
@@ -120,6 +127,67 @@ def login():
 
     except sqlite3.Error:
         return jsonify({"erro": "Erro interno ao realizar login."}), 500
+
+    finally:
+        if conexao:
+            conexao.close()
+
+
+@auth_bp.route("/logout", methods=["POST"])
+@jwt_required()
+def logout():
+    jti = get_jwt().get("jti")
+    if jti:
+        TOKENS_REVOGADOS.add(jti)
+    return jsonify({"mensagem": "Logout realizado com sucesso! Token revogado."}), 200
+
+
+@auth_bp.route("/alterar-senha", methods=["PUT"])
+@jwt_required()
+def alterar_senha():
+    dados = request.get_json(silent=True)
+
+    if not dados or not isinstance(dados, dict):
+        return jsonify({"erro": "Envie os dados em formato JSON válido."}), 400
+
+    senha_atual = dados.get("senha_atual")
+    nova_senha = dados.get("nova_senha")
+
+    if not isinstance(senha_atual, str) or not isinstance(nova_senha, str):
+        return jsonify({"erro": "Informe senha_atual e nova_senha como texto."}), 400
+
+    if len(nova_senha.strip()) < 6:
+        return jsonify({"erro": "A nova senha deve ter pelo menos 6 caracteres."}), 400
+
+    usuario_id = get_jwt_identity()
+    conexao = None
+
+    try:
+        conexao = conectar_banco()
+        usuario = conexao.execute(
+            "SELECT id, senha FROM usuarios WHERE id = ?",
+            (usuario_id,),
+        ).fetchone()
+
+        if usuario is None:
+            return jsonify({"erro": "Usuário não encontrado."}), 404
+
+        if not check_password_hash(usuario["senha"], senha_atual):
+            return jsonify({"erro": "Senha atual incorreta."}), 401
+
+        nova_senha_hash = generate_password_hash(nova_senha)
+        conexao.execute(
+            "UPDATE usuarios SET senha = ? WHERE id = ?",
+            (nova_senha_hash, usuario_id),
+        )
+        conexao.commit()
+
+        return jsonify({"mensagem": "Senha atualizada com sucesso!"}), 200
+
+    except sqlite3.Error:
+        if conexao:
+            conexao.rollback()
+        return jsonify({"erro": "Erro interno ao alterar senha."}), 500
 
     finally:
         if conexao:
