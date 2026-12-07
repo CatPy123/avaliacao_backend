@@ -6,15 +6,32 @@ from database import conectar_banco
 autores_bp = Blueprint("autores", __name__)
 
 
+def _texto_limpo(valor):
+    return valor.strip() if isinstance(valor, str) else ""
+
+
 @autores_bp.route("/autores", methods=["GET"])
 def listar_autores():
+    nome = _texto_limpo(request.args.get("nome"))
+    nacionalidade = _texto_limpo(request.args.get("nacionalidade"))
+
     conexao = None
     try:
         conexao = conectar_banco()
-        autores = conexao.execute(
-            "SELECT id, nome, nacionalidade FROM autores ORDER BY id"
-        ).fetchall()
+        query = "SELECT id, nome, nacionalidade FROM autores WHERE 1 = 1"
+        parametros = []
 
+        if nome:
+            query += " AND nome LIKE ?"
+            parametros.append(f"%{nome}%")
+
+        if nacionalidade:
+            query += " AND nacionalidade LIKE ?"
+            parametros.append(f"%{nacionalidade}%")
+
+        query += " ORDER BY id"
+
+        autores = conexao.execute(query, tuple(parametros)).fetchall()
         return jsonify([dict(autor) for autor in autores]), 200
 
     except sqlite3.Error:
@@ -48,6 +65,38 @@ def buscar_autor(id):
             conexao.close()
 
 
+@autores_bp.route("/autores/<int:id>/livros", methods=["GET"])
+def listar_livros_do_autor(id):
+    conexao = None
+    try:
+        conexao = conectar_banco()
+        autor = conexao.execute(
+            "SELECT id, nome, nacionalidade FROM autores WHERE id = ?",
+            (id,),
+        ).fetchone()
+
+        if autor is None:
+            return jsonify({"erro": "Autor não encontrado."}), 404
+
+        livros = conexao.execute(
+            "SELECT id, titulo, ano, autorid AS autor_id FROM livros WHERE autorid = ? ORDER BY id",
+            (id,),
+        ).fetchall()
+
+        return jsonify({
+            "autor": dict(autor),
+            "total_livros": len(livros),
+            "livros": [dict(livro) for livro in livros],
+        }), 200
+
+    except sqlite3.Error:
+        return jsonify({"erro": "Erro interno ao listar livros do autor."}), 500
+
+    finally:
+        if conexao:
+            conexao.close()
+
+
 @autores_bp.route("/autores", methods=["POST"])
 @jwt_required()
 def cadastrar_autor():
@@ -56,8 +105,8 @@ def cadastrar_autor():
     if not dados or not isinstance(dados, dict):
         return jsonify({"erro": "Envie os dados em formato JSON válido."}), 400
 
-    nome = (dados.get("nome") or "").strip()
-    nacionalidade = (dados.get("nacionalidade") or "").strip()
+    nome = _texto_limpo(dados.get("nome"))
+    nacionalidade = _texto_limpo(dados.get("nacionalidade"))
 
     if not nome or not nacionalidade:
         return jsonify({"erro": "Os campos nome e nacionalidade são obrigatórios."}), 400
@@ -99,8 +148,8 @@ def atualizar_autor(id):
     if not dados or not isinstance(dados, dict):
         return jsonify({"erro": "Envie os dados em formato JSON válido."}), 400
 
-    nome = (dados.get("nome") or "").strip()
-    nacionalidade = (dados.get("nacionalidade") or "").strip()
+    nome = _texto_limpo(dados.get("nome"))
+    nacionalidade = _texto_limpo(dados.get("nacionalidade"))
 
     if not nome or not nacionalidade:
         return jsonify({"erro": "Os campos nome e nacionalidade são obrigatórios."}), 400
@@ -175,3 +224,4 @@ def excluir_autor(id):
     finally:
         if conexao:
             conexao.close()
+            
