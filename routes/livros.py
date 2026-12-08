@@ -1,9 +1,30 @@
+# Catarina Gomes de Moraes Jaensch de Lima
 import sqlite3
+from functools import wraps
 from flask import Blueprint, jsonify, request
-from flask_jwt_extended import jwt_required
+from flask_jwt_extended import jwt_required, get_jwt
 from database import conectar_banco
 
 livros_bp = Blueprint("livros", __name__)
+
+PERFIS_ADMIN = {"admin", "administrador"}
+
+
+def admin_required(fn):
+    @wraps(fn)
+    @jwt_required()
+    def wrapper(*args, **kwargs):
+        claims = get_jwt()
+        perfil = str(claims.get("perfil", "")).strip().lower()
+
+        if perfil not in PERFIS_ADMIN:
+            return jsonify({
+                "erro": "Acesso negado. Apenas administradores podem realizar esta operação."
+            }), 403
+
+        return fn(*args, **kwargs)
+
+    return wrapper
 
 
 def _texto_limpo(valor):
@@ -22,7 +43,7 @@ def _extrair_inteiro_positivo(valor):
 
 @livros_bp.route("/livros", methods=["GET"])
 def listar_livros():
-    autor_id = request.args.get("autor_id") or request.args.get("autorid")
+    autor_id = request.args.get("autor_id")
     titulo = _texto_limpo(request.args.get("titulo"))
     ano = request.args.get("ano")
 
@@ -34,11 +55,11 @@ def listar_livros():
                 livros.id,
                 livros.titulo,
                 livros.ano,
-                livros.autorid AS autor_id,
+                livros.autor_id,
                 autores.nome AS autor,
                 autores.nacionalidade
             FROM livros
-            JOIN autores ON livros.autorid = autores.id
+            JOIN autores ON livros.autor_id = autores.id
             WHERE 1 = 1
         """
         parametros = []
@@ -47,7 +68,7 @@ def listar_livros():
             autor_id_int = _extrair_inteiro_positivo(autor_id)
             if autor_id_int is None:
                 return jsonify({"erro": "O parâmetro autor_id deve ser um número inteiro positivo."}), 400
-            query += " AND livros.autorid = ?"
+            query += " AND livros.autor_id = ?"
             parametros.append(autor_id_int)
 
         if titulo:
@@ -117,11 +138,11 @@ def buscar_livro(id):
                 livros.id,
                 livros.titulo,
                 livros.ano,
-                livros.autorid AS autor_id,
+                livros.autor_id,
                 autores.nome AS autor,
                 autores.nacionalidade
             FROM livros
-            JOIN autores ON livros.autorid = autores.id
+            JOIN autores ON livros.autor_id = autores.id
             WHERE livros.id = ?
             """,
             (id,),
@@ -141,7 +162,7 @@ def buscar_livro(id):
 
 
 @livros_bp.route("/livros", methods=["POST"])
-@jwt_required()
+@admin_required
 def cadastrar_livro():
     dados = request.get_json(silent=True)
 
@@ -150,8 +171,7 @@ def cadastrar_livro():
 
     titulo = _texto_limpo(dados.get("titulo"))
     ano = dados.get("ano")
-    autor_id_bruto = dados.get("autor_id") if "autor_id" in dados else dados.get("autorid")
-    autor_id = _extrair_inteiro_positivo(autor_id_bruto)
+    autor_id = _extrair_inteiro_positivo(dados.get("autor_id"))
 
     if not titulo:
         return jsonify({"erro": "O campo titulo é obrigatório e não pode estar vazio."}), 400
@@ -159,12 +179,11 @@ def cadastrar_livro():
     if autor_id is None:
         return jsonify({"erro": "O campo autor_id é obrigatório e deve ser um número inteiro positivo."}), 400
 
-    if ano is None or str(ano).strip() == "":
-        return jsonify({"erro": "O campo ano é obrigatório."}), 400
-
-    ano_int = _extrair_inteiro_positivo(ano)
-    if ano_int is None:
-        return jsonify({"erro": "O campo ano deve ser um número inteiro válido."}), 400
+    ano_int = None
+    if ano is not None and str(ano).strip() != "":
+        ano_int = _extrair_inteiro_positivo(ano)
+        if ano_int is None:
+            return jsonify({"erro": "O campo ano deve ser um número inteiro válido."}), 400
 
     conexao = None
     try:
@@ -179,7 +198,7 @@ def cadastrar_livro():
 
         cursor = conexao.cursor()
         cursor.execute(
-            "INSERT INTO livros (titulo, ano, autorid) VALUES (?, ?, ?)",
+            "INSERT INTO livros (titulo, ano, autor_id) VALUES (?, ?, ?)",
             (titulo, ano_int, autor_id),
         )
         conexao.commit()
@@ -206,7 +225,7 @@ def cadastrar_livro():
 
 
 @livros_bp.route("/livros/<int:id>", methods=["PUT"])
-@jwt_required()
+@admin_required
 def atualizar_livro(id):
     dados = request.get_json(silent=True)
 
@@ -215,8 +234,7 @@ def atualizar_livro(id):
 
     titulo = _texto_limpo(dados.get("titulo"))
     ano = dados.get("ano")
-    autor_id_bruto = dados.get("autor_id") if "autor_id" in dados else dados.get("autorid")
-    autor_id = _extrair_inteiro_positivo(autor_id_bruto)
+    autor_id = _extrair_inteiro_positivo(dados.get("autor_id"))
 
     if not titulo:
         return jsonify({"erro": "O campo titulo é obrigatório e não pode estar vazio."}), 400
@@ -224,12 +242,11 @@ def atualizar_livro(id):
     if autor_id is None:
         return jsonify({"erro": "O campo autor_id é obrigatório e deve ser um número inteiro positivo."}), 400
 
-    if ano is None or str(ano).strip() == "":
-        return jsonify({"erro": "O campo ano é obrigatório."}), 400
-
-    ano_int = _extrair_inteiro_positivo(ano)
-    if ano_int is None:
-        return jsonify({"erro": "O campo ano deve ser um número inteiro válido."}), 400
+    ano_int = None
+    if ano is not None and str(ano).strip() != "":
+        ano_int = _extrair_inteiro_positivo(ano)
+        if ano_int is None:
+            return jsonify({"erro": "O campo ano deve ser um número inteiro válido."}), 400
 
     conexao = None
     try:
@@ -251,7 +268,7 @@ def atualizar_livro(id):
             return jsonify({"erro": "Autor informado em autor_id não existe."}), 404
 
         conexao.execute(
-            "UPDATE livros SET titulo = ?, ano = ?, autorid = ? WHERE id = ?",
+            "UPDATE livros SET titulo = ?, ano = ?, autor_id = ? WHERE id = ?",
             (titulo, ano_int, autor_id, id),
         )
         conexao.commit()
@@ -278,7 +295,7 @@ def atualizar_livro(id):
 
 
 @livros_bp.route("/livros/<int:id>", methods=["PATCH"])
-@jwt_required()
+@admin_required
 def atualizar_livro_parcial(id):
     dados = request.get_json(silent=True)
 
@@ -289,7 +306,7 @@ def atualizar_livro_parcial(id):
     try:
         conexao = conectar_banco()
         livro_atual = conexao.execute(
-            "SELECT id, titulo, ano, autorid FROM livros WHERE id = ?",
+            "SELECT id, titulo, ano, autor_id FROM livros WHERE id = ?",
             (id,),
         ).fetchone()
 
@@ -298,7 +315,7 @@ def atualizar_livro_parcial(id):
 
         novo_titulo = livro_atual["titulo"]
         novo_ano = livro_atual["ano"]
-        novo_autor_id = livro_atual["autorid"]
+        novo_autor_id = livro_atual["autor_id"]
 
         if "titulo" in dados:
             novo_titulo = _texto_limpo(dados.get("titulo"))
@@ -306,13 +323,16 @@ def atualizar_livro_parcial(id):
                 return jsonify({"erro": "O campo titulo não pode estar vazio."}), 400
 
         if "ano" in dados:
-            novo_ano = _extrair_inteiro_positivo(dados.get("ano"))
-            if novo_ano is None:
-                return jsonify({"erro": "O campo ano deve ser um número inteiro válido."}), 400
+            ano_valor = dados.get("ano")
+            if ano_valor is None or str(ano_valor).strip() == "":
+                novo_ano = None
+            else:
+                novo_ano = _extrair_inteiro_positivo(ano_valor)
+                if novo_ano is None:
+                    return jsonify({"erro": "O campo ano deve ser um número inteiro válido."}), 400
 
-        if "autor_id" in dados or "autorid" in dados:
-            autor_id_bruto = dados.get("autor_id") if "autor_id" in dados else dados.get("autorid")
-            novo_autor_id = _extrair_inteiro_positivo(autor_id_bruto)
+        if "autor_id" in dados:
+            novo_autor_id = _extrair_inteiro_positivo(dados.get("autor_id"))
             if novo_autor_id is None:
                 return jsonify({"erro": "O campo autor_id deve ser um número inteiro positivo."}), 400
 
@@ -325,7 +345,7 @@ def atualizar_livro_parcial(id):
             return jsonify({"erro": "Autor informado em autor_id não existe."}), 404
 
         conexao.execute(
-            "UPDATE livros SET titulo = ?, ano = ?, autorid = ? WHERE id = ?",
+            "UPDATE livros SET titulo = ?, ano = ?, autor_id = ? WHERE id = ?",
             (novo_titulo, novo_ano, novo_autor_id, id),
         )
         conexao.commit()
@@ -352,7 +372,7 @@ def atualizar_livro_parcial(id):
 
 
 @livros_bp.route("/livros/<int:id>", methods=["DELETE"])
-@jwt_required()
+@admin_required
 def excluir_livro(id):
     conexao = None
     try:
@@ -378,4 +398,3 @@ def excluir_livro(id):
     finally:
         if conexao:
             conexao.close()
-            

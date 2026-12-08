@@ -1,3 +1,4 @@
+# Catarina Gomes de Moraes Jaensch de Lima 
 import sqlite3
 from flask import Blueprint, request, jsonify
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -43,7 +44,7 @@ def cadastrar_usuario():
         return jsonify({"erro": "A senha deve ter pelo menos 6 caracteres."}), 400
 
     if perfil not in PERFIS_PERMITIDOS:
-        return jsonify({"erro": "Perfil inválido. Use 'usuario' ou 'admin'."}), 400
+        return jsonify({"erro": "Perfil inválido. Use 'usuario' ou 'administrador'."}), 400
 
     senha_hash = generate_password_hash(senha)
     conexao = None
@@ -233,10 +234,35 @@ def meu_acesso():
 @jwt_required()
 def perfil():
     usuario_id = get_jwt_identity()
-    return jsonify({
-        "mensagem": "Acesso autorizado!",
-        "usuario_id": usuario_id,
-    }), 200
+    conexao = None
+
+    try:
+        conexao = conectar_banco()
+        usuario = conexao.execute(
+            "SELECT id, nome, email, perfil FROM usuarios WHERE id = ?",
+            (usuario_id,),
+        ).fetchone()
+
+        if usuario is None:
+            return jsonify({"erro": "Usuário não encontrado."}), 404
+
+        return jsonify({
+            "mensagem": "Acesso autorizado!",
+            "usuario_id": str(usuario["id"]),
+            "usuario": {
+                "id": usuario["id"],
+                "nome": usuario["nome"],
+                "email": usuario["email"],
+                "perfil": usuario["perfil"],
+            },
+        }), 200
+
+    except sqlite3.Error:
+        return jsonify({"erro": "Erro interno ao consultar perfil."}), 500
+
+    finally:
+        if conexao:
+            conexao.close()
 
 
 @auth_bp.route("/administracao", methods=["GET"])

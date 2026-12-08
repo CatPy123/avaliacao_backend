@@ -1,3 +1,4 @@
+# Catarina Gomes de Moraes Jaensch de Lima
 import os
 import sqlite3
 
@@ -22,7 +23,7 @@ def criar_tabelas():
             CREATE TABLE IF NOT EXISTS autores (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 nome TEXT NOT NULL,
-                nacionalidade TEXT NOT NULL
+                nacionalidade TEXT
             )
         """)
 
@@ -31,8 +32,8 @@ def criar_tabelas():
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 titulo TEXT NOT NULL,
                 ano INTEGER,
-                autorid INTEGER NOT NULL,
-                FOREIGN KEY (autorid) REFERENCES autores(id)
+                autor_id INTEGER NOT NULL,
+                FOREIGN KEY (autor_id) REFERENCES autores(id)
             )
         """)
 
@@ -54,8 +55,8 @@ def criar_tabelas():
 
         # Índices auxiliares para acelerar filtros e JOINs em livros
         cursor.execute("""
-            CREATE INDEX IF NOT EXISTS idx_livros_autorid
-            ON livros (autorid)
+            CREATE INDEX IF NOT EXISTS idx_livros_autor_id
+            ON livros (autor_id)
         """)
 
         cursor.execute("""
@@ -79,4 +80,3 @@ def criar_tabelas():
 
 if __name__ == "__main__":
     criar_tabelas()
-    

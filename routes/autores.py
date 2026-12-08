@@ -1,9 +1,30 @@
+# Catarina Gomes de Moraes Jaensch de Lima
 import sqlite3
+from functools import wraps
 from flask import Blueprint, jsonify, request
-from flask_jwt_extended import jwt_required
+from flask_jwt_extended import jwt_required, get_jwt
 from database import conectar_banco
 
 autores_bp = Blueprint("autores", __name__)
+
+PERFIS_ADMIN = {"admin", "administrador"}
+
+
+def admin_required(fn):
+    @wraps(fn)
+    @jwt_required()
+    def wrapper(*args, **kwargs):
+        claims = get_jwt()
+        perfil = str(claims.get("perfil", "")).strip().lower()
+
+        if perfil not in PERFIS_ADMIN:
+            return jsonify({
+                "erro": "Acesso negado. Apenas administradores podem realizar esta operação."
+            }), 403
+
+        return fn(*args, **kwargs)
+
+    return wrapper
 
 
 def _texto_limpo(valor):
@@ -79,7 +100,7 @@ def listar_livros_do_autor(id):
             return jsonify({"erro": "Autor não encontrado."}), 404
 
         livros = conexao.execute(
-            "SELECT id, titulo, ano, autorid AS autor_id FROM livros WHERE autorid = ? ORDER BY id",
+            "SELECT id, titulo, ano, autor_id AS autor_id FROM livros WHERE autor_id = ? ORDER BY id",
             (id,),
         ).fetchall()
 
@@ -98,7 +119,7 @@ def listar_livros_do_autor(id):
 
 
 @autores_bp.route("/autores", methods=["POST"])
-@jwt_required()
+@admin_required
 def cadastrar_autor():
     dados = request.get_json(silent=True)
 
@@ -108,8 +129,8 @@ def cadastrar_autor():
     nome = _texto_limpo(dados.get("nome"))
     nacionalidade = _texto_limpo(dados.get("nacionalidade"))
 
-    if not nome or not nacionalidade:
-        return jsonify({"erro": "Os campos nome e nacionalidade são obrigatórios."}), 400
+    if not nome:
+        return jsonify({"erro": "O campo nome é obrigatório."}), 400
 
     conexao = None
     try:
@@ -141,7 +162,7 @@ def cadastrar_autor():
 
 
 @autores_bp.route("/autores/<int:id>", methods=["PUT"])
-@jwt_required()
+@admin_required
 def atualizar_autor(id):
     dados = request.get_json(silent=True)
 
@@ -151,8 +172,8 @@ def atualizar_autor(id):
     nome = _texto_limpo(dados.get("nome"))
     nacionalidade = _texto_limpo(dados.get("nacionalidade"))
 
-    if not nome or not nacionalidade:
-        return jsonify({"erro": "Os campos nome e nacionalidade são obrigatórios."}), 400
+    if not nome:
+        return jsonify({"erro": "O campo nome é obrigatório."}), 400
 
     conexao = None
     try:
@@ -191,7 +212,7 @@ def atualizar_autor(id):
 
 
 @autores_bp.route("/autores/<int:id>", methods=["DELETE"])
-@jwt_required()
+@admin_required
 def excluir_autor(id):
     conexao = None
     try:

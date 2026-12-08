@@ -1,3 +1,4 @@
+# Catarina Gomes de Moraes Jaensch de Lima
 import os
 from flask import Flask, jsonify, make_response
 from flask_jwt_extended import JWTManager
@@ -8,7 +9,6 @@ from routes.auth import auth_bp, TOKENS_REVOGADOS
 
 app = Flask(__name__)
 
-# Em produção, defina a variável de ambiente JWT_SECRET_KEY
 app.config["JWT_SECRET_KEY"] = os.getenv(
     "JWT_SECRET_KEY",
     "chave-secreta-desenvolvimento",
@@ -131,4 +131,4 @@ def verificacao():
 if __name__ == "__main__":
     criar_tabelas()
     app.run(debug=True)
-    
+
